@@ -6,7 +6,16 @@ The system performs:
 1. Intent classification across a 6-class operational taxonomy.
 2. Escalation triage (auto-handle vs. escalate to human) with explicit reasons.
 3. Diagnostic reply generation grounded in historical Apple Support resolutions.
-4. Quantitative evaluation across a 200-sample hand-audited evaluation set, two baselines, and a rubric-based judge calibrated against human ratings.
+4. Quantitative evaluation across a 200-sample stratified evaluation set, two baselines, and a calibrated 5-dimension rubric judge.
+
+---
+
+## Live Execution Demo
+
+[![Watch Terminal Execution Demo](https://img.shields.io/badge/▶_Watch_Execution_Demo-Google_Drive-4285F4?style=for-the-badge&logo=googledrive&logoColor=white)](https://drive.google.com/file/d/10DHFzwaun1Sx9yRPuNyUsu0-TFATMaD5/preview)
+
+- **Direct Player Preview**: [Open Video Preview](https://drive.google.com/file/d/10DHFzwaun1Sx9yRPuNyUsu0-TFATMaD5/preview)
+- **Google Drive Link**: [View on Google Drive](https://drive.google.com/file/d/10DHFzwaun1Sx9yRPuNyUsu0-TFATMaD5/view?usp=drive_link)
 
 ---
 
