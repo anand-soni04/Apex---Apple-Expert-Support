@@ -1,126 +1,158 @@
-import sys
+"""Deterministic safety-precedence escalation policy engine."""
+
+from __future__ import annotations
+
 import re
-from pathlib import Path
-from typing import Dict, Any, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
-if sys.platform == "win32":
-    sys.stdout.reconfigure(encoding="utf-8")
-
-ROOT_DIR = str(Path(__file__).resolve().parent.parent)
-if ROOT_DIR not in sys.path:
-    sys.path.insert(0, ROOT_DIR)
-
-ESCALATION_REASONS = {
-    "HARDWARE_DAMAGE_OR_SAFETY": "Physical hardware defect, battery swelling, or liquid damage requires physical Genius Bar/mail-in repair.",
-    "ACCOUNT_SECURITY_LOCKOUT": "Apple ID lockout, security credential dispute, or 2FA verification failure requires secure human identity validation.",
-    "BILLING_FINANCIAL_DISPUTE": "Monetary dispute, unauthorized charge, or refund request requires human agent billing authority.",
-    "REPEATED_FAILURE_EXHAUSTED_STEPS": "Customer already attempted standard diagnostic steps (restart, update, reset); repeating basic steps degrades CSAT.",
-    "HIGH_NEGATIVE_SENTIMENT_OR_LEGAL": "Severe customer distress, legal mentions, or high churn risk requires specialized human de-escalation.",
-    "AMBIGUOUS_QUERY_LOW_CONFIDENCE": "Inquiry is ambiguous or classifier confidence is below safety threshold; safe escalation required to prevent hallucinated advice.",
-    "NONE_AUTO_HANDLE": "Query is eligible for automated troubleshooting, initial diagnostics, and standard knowledge base grounding."
+ESCALATION_REASONS: Dict[str, str] = {
+    "HARDWARE_DAMAGE_OR_SAFETY": (
+        "Physical hardware defect, battery swelling, or liquid damage requires Genius Bar or mail-in repair."
+    ),
+    "ACCOUNT_SECURITY_LOCKOUT": (
+        "Apple ID lockout, Activation Lock, or 2FA verification failure requires secure human identity validation."
+    ),
+    "BILLING_FINANCIAL_DISPUTE": (
+        "Monetary dispute, unauthorized charge, or refund request requires human billing specialist authority."
+    ),
+    "REPEATED_FAILURE_EXHAUSTED_STEPS": (
+        "Customer already completed basic troubleshooting; repeating those steps degrades experience."
+    ),
+    "HIGH_NEGATIVE_SENTIMENT_OR_LEGAL": (
+        "Severe frustration, legal mention, or churn risk requires senior advisor de-escalation."
+    ),
+    "AMBIGUOUS_QUERY_LOW_CONFIDENCE": (
+        "Classifier confidence is below the safety threshold; escalating to avoid speculative advice."
+    ),
+    "NONE_AUTO_HANDLE": (
+        "Eligible for automated diagnostic triage grounded in verified Apple Support steps."
+    ),
 }
 
 
+def _compile_rules(patterns: List[str]) -> List[re.Pattern[str]]:
+    return [re.compile(pat, re.IGNORECASE) for pat in patterns]
+
+
+_POLICY_TIERS: List[Tuple[str, List[re.Pattern[str]]]] = [
+    (
+        "HARDWARE_DAMAGE_OR_SAFETY",
+        _compile_rules(
+            [
+                r"\bcrack(?:ed)?\b",
+                r"\bshatter(?:ed)?\b",
+                r"(?:dropped|fell)\s+.*?(?:in|into)\s+(?:the\s+)?(?:water|toilet|pool|ocean|sink|liquid|puddle)",
+                r"(?:water|liquid)\s+damag",
+                r"\bswollen\b",
+                r"expanding\s+battery",
+                r"\bsmok(?:e|ing)\b",
+                r"\bburn(?:ed|ing)\b",
+                r"bent\s+(?:phone|iphone|ipad)",
+                r"broken\s+(?:screen|glass|display|button|port|hardware)",
+            ]
+        ),
+    ),
+    (
+        "ACCOUNT_SECURITY_LOCKOUT",
+        _compile_rules(
+            [
+                r"apple\s+id\s+(?:is\s+)?(?:disabled|locked)",
+                r"locked\s+out\s+of\s+(?:my\s+)?(?:account|iphone|ipad|apple\s+id)",
+                r"\bhacked\b",
+                r"unauthorized\s+access",
+                r"forgot\s+(?:my\s+)?password\s+and\s+(?:security\s+questions|email)",
+                r"lost\s+(?:my\s+)?trusted\s+(?:phone|device)",
+                r"stolen\s+(?:iphone|device|phone)",
+                r"activation\s+lock",
+                r"previous\s+owner'?s?\s+(?:email|apple\s+id|account)",
+            ]
+        ),
+    ),
+    (
+        "BILLING_FINANCIAL_DISPUTE",
+        _compile_rules(
+            [
+                r"\brefund\b",
+                r"double\s+charged",
+                r"\bfraud\b",
+                r"unauthorized\s+charge",
+                r"cancel\s+(?:my\s+)?subscription",
+                r"stole\s+(?:my\s+)?money",
+                r"dispute\s+charge",
+                r"bank\s+charge",
+                r"charged\s+(?:me\s+)?without\s+permission",
+            ]
+        ),
+    ),
+    (
+        "REPEATED_FAILURE_EXHAUSTED_STEPS",
+        _compile_rules(
+            [
+                r"already\s+(?:restarted|rebooted|updated|restored)",
+                r"tried\s+(?:restarting|updating|rebooting|restoring|everything)",
+                r"factory\s+reset\s+and\s+still",
+                r"still\s+not\s+working\s+after",
+                r"rebooted\s+multiple\s+times",
+                r"reset\s+all\s+settings\s+and\s+nothing",
+                r"tried\s+all\s+(?:the\s+)?(?:steps|troubleshooting)",
+                r"been\s+through\s+all\s+the\s+(?:standard\s+)?troubleshooting",
+            ]
+        ),
+    ),
+    (
+        "HIGH_NEGATIVE_SENTIMENT_OR_LEGAL",
+        _compile_rules(
+            [
+                r"(?:switching|switch|buying|buy|getting|get)\s+to\s+(?:samsung|android|pixel)",
+                r"buying\s+a\s+(?:samsung|android|pixel|galaxy)",
+                r"worst\s+(?:phone|device|company|customer\s+service|product)\s+(?:i(?:'ve|\s+have)?\s+)?ever",
+                r"hate\s+apple",
+                r"\blawsuit\b",
+                r"\battorney\b",
+                r"\bsue\b\s+apple",
+                r"garbage\s+customer\s+service",
+                r"fed\s+up\s+with\s+apple",
+                r"unacceptable\s+service",
+                r"\bpaperweight\b",
+            ]
+        ),
+    ),
+]
+
+
 class EscalationPolicyEngine:
+    """Evaluates customer inquiries against ordered safety and escalation rules."""
+
     def __init__(self, confidence_threshold: float = 0.35):
         self.confidence_threshold = confidence_threshold
 
-    def evaluate(self, customer_text: str, intent: Optional[str] = None, confidence: float = 1.0) -> Dict[str, Any]:
-        t = customer_text.lower()
-
-        hardware_pats = [
-            r"\bcrack\b", r"\bcracked\b", r"\bshatter\b", r"\bshattered\b",
-            r"dropped\s+.*?(in|into)\s+(the\s+)?(water|toilet|pool|ocean|sink|liquid|puddle)",
-            r"fell\s+.*?(in|into)\s+(the\s+)?(water|toilet|pool|ocean|sink|liquid|puddle)",
-            r"(water|liquid)\s+damag", r"\bswollen\b", r"expanding\s+battery",
-            r"\bsmoke\b", r"\bsmoking\b", r"\bburned\b", r"\bburning\b",
-            r"bent\s+(phone|iphone|ipad)", r"broken\s+(screen|glass|display|button|port|hardware)"
-        ]
-        if any(re.search(pat, t) for pat in hardware_pats):
-            return {
-                "should_escalate": True,
-                "escalation_reason": "HARDWARE_DAMAGE_OR_SAFETY",
-                "stated_explanation": ESCALATION_REASONS["HARDWARE_DAMAGE_OR_SAFETY"]
-            }
-
-        security_pats = [
-            r"apple id (is )?(disabled|locked)", r"locked out of (my )?(account|iphone|ipad|apple id)",
-            r"\bhacked\b", r"unauthorized access", r"forgot (my )?password and (security questions|email)",
-            r"lost (my )?trusted (phone|device)", r"stolen (iphone|device|phone)", r"activation lock"
-        ]
-        if any(re.search(pat, t) for pat in security_pats):
-            return {
-                "should_escalate": True,
-                "escalation_reason": "ACCOUNT_SECURITY_LOCKOUT",
-                "stated_explanation": ESCALATION_REASONS["ACCOUNT_SECURITY_LOCKOUT"]
-            }
-
-        billing_pats = [
-            r"\brefund\b", r"double charged", r"fraud", r"unauthorized charge",
-            r"cancel (my )?subscription", r"stole (my )?money", r"dispute charge",
-            r"bank charge", r"charged (me )?without permission"
-        ]
-        if any(re.search(pat, t) for pat in billing_pats):
-            return {
-                "should_escalate": True,
-                "escalation_reason": "BILLING_FINANCIAL_DISPUTE",
-                "stated_explanation": ESCALATION_REASONS["BILLING_FINANCIAL_DISPUTE"]
-            }
-
-        exhausted_pats = [
-            r"already (restarted|rebooted|updated|restored)",
-            r"tried (restarting|updating|rebooting|restoring|everything)",
-            r"factory reset and still", r"still not working after",
-            r"rebooted multiple times", r"reset all settings and nothing",
-            r"tried all (the )?(steps|troubleshooting)"
-        ]
-        if any(re.search(pat, t) for pat in exhausted_pats):
-            return {
-                "should_escalate": True,
-                "escalation_reason": "REPEATED_FAILURE_EXHAUSTED_STEPS",
-                "stated_explanation": ESCALATION_REASONS["REPEATED_FAILURE_EXHAUSTED_STEPS"]
-            }
-
-        sentiment_pats = [
-            r"(switching|switch|buying|buy|getting|get)\s+to\s+(samsung|android|pixel)",
-            r"buying\s+a\s+(samsung|android|pixel|galaxy)",
-            r"worst\s+(phone|device|company|customer service|product)\s+(i('ve| have)?\s+)?ever",
-            r"hate\s+apple", r"\blawsuit\b", r"\battorney\b", r"\bsue\b\s+apple",
-            r"garbage\s+customer\s+service", r"fed\s+up\s+with\s+apple", r"unacceptable\s+service"
-        ]
-        if any(re.search(pat, t) for pat in sentiment_pats):
-            return {
-                "should_escalate": True,
-                "escalation_reason": "HIGH_NEGATIVE_SENTIMENT_OR_LEGAL",
-                "stated_explanation": ESCALATION_REASONS["HIGH_NEGATIVE_SENTIMENT_OR_LEGAL"]
-            }
+    def evaluate(
+        self,
+        customer_text: str,
+        intent: Optional[str] = None,
+        confidence: float = 1.0,
+    ) -> Dict[str, Any]:
+        for reason, patterns in _POLICY_TIERS:
+            for pat in patterns:
+                if pat.search(customer_text):
+                    return {
+                        "should_escalate": True,
+                        "escalation_reason": reason,
+                        "stated_explanation": ESCALATION_REASONS[reason],
+                        "matched_rule": pat.pattern,
+                    }
 
         if confidence < self.confidence_threshold:
             return {
                 "should_escalate": True,
                 "escalation_reason": "AMBIGUOUS_QUERY_LOW_CONFIDENCE",
-                "stated_explanation": ESCALATION_REASONS["AMBIGUOUS_QUERY_LOW_CONFIDENCE"]
+                "stated_explanation": ESCALATION_REASONS["AMBIGUOUS_QUERY_LOW_CONFIDENCE"],
+                "matched_rule": f"confidence<{self.confidence_threshold}",
             }
 
         return {
             "should_escalate": False,
             "escalation_reason": "NONE_AUTO_HANDLE",
-            "stated_explanation": ESCALATION_REASONS["NONE_AUTO_HANDLE"]
+            "stated_explanation": ESCALATION_REASONS["NONE_AUTO_HANDLE"],
+            "matched_rule": None,
         }
-
-
-if __name__ == "__main__":
-    engine = EscalationPolicyEngine()
-    test_cases = [
-        ("My screen is completely shattered after I dropped it", 0.95),
-        ("My Apple ID is disabled and I can't receive 2FA codes", 0.98),
-        ("I was double charged $19.99 for Apple Music and want a refund", 0.99),
-        ("I already restarted my phone and reset network settings, still no WiFi", 0.90),
-        ("This is ridiculous, worst support ever, I'm switching to Samsung!", 0.85),
-        ("How do I check my battery health in settings?", 0.92),
-        ("Some random text with obscure symbols #$*@", 0.20)
-    ]
-    for text, conf in test_cases:
-        res = engine.evaluate(text, confidence=conf)
-        print(f"Text: '{text}'")
-        print(f"  -> Escalate: {res['should_escalate']} | Reason: {res['escalation_reason']}")

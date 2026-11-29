@@ -82,7 +82,7 @@ The system was evaluated against two baselines on the 200-example Golden Evaluat
 | System | Accuracy | Macro-F1 | Weighted-F1 | Notes |
 | :--- | :---: | :---: | :---: | :--- |
 | Baseline 1 (Trivial) | 54.5% | 11.8% | 38.5% | Constant majority class |
-| Baseline 2 (Simple) | 76.0% | 57.7% | 70.7% | Word TF-IDF + Logistic Regression |
+| Baseline 2 (Simple) | 72.5% | 50.5% | 66.1% | Word TF-IDF + Logistic Regression |
 | Proposed AI Agent | **89.0%** | **84.1%** | **88.0%** | Word + char n-grams with balanced weights |
 
 ### Table 2: Escalation & Safety Decider
@@ -90,25 +90,25 @@ The system was evaluated against two baselines on the 200-example Golden Evaluat
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | Baseline 1 (Trivial) | 67.0% | 0.0% | 0.0% | 0.0% | 100.0% |
 | Baseline 2 (Simple) | 73.5% | 71.0% | 33.3% | 45.4% | 66.7% |
-| Proposed AI Agent | **91.5%** | **100.0%** | **74.2%** | **85.2%** | **25.8%** |
+| Proposed AI Agent | **91.0%** | **100.0%** | **72.7%** | **84.2%** | **27.3%** |
 
 *\* **False Auto-handle Rate (FAR)** $= \frac{FN}{FN + TP}$. Measures the fraction of true escalation cases that were mistakenly auto-handled. Lower is better.*
 
 ### Table 3: Text Generation & Policy Compliance
 | System | ROUGE-1 | ROUGE-2 | ROUGE-L | BLEU-4 | Cosine Sim | Policy Compliance |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| Baseline 1 (Trivial) | 0.335 | 0.130 | 0.278 | 0.087 | 0.131 | 100.0% |
-| Baseline 2 (Simple) | 0.265 | 0.096 | 0.212 | 0.062 | 0.135 | 82.0% |
-| Proposed AI Agent | 0.211 | 0.049 | 0.161 | 0.029 | 0.106 | **92.0%** |
+| Baseline 1 (Trivial) | 0.269 | 0.062 | 0.210 | 0.044 | 0.112 | 100.0% |
+| Baseline 2 (Simple) | 0.277 | 0.096 | 0.218 | 0.063 | 0.138 | 82.5% |
+| Proposed AI Agent | 0.196 | 0.037 | 0.146 | 0.023 | 0.094 | **91.0%** |
 
-*(Baseline 1 scores higher ROUGE by repeating canned greetings across all queries. See Section 5 for a detailed breakdown.)*
+*(Baseline 1 and 2 score higher ROUGE by echoing canned or verbatim historical greetings across tweets. See Section 5 for a detailed breakdown.)*
 
 ### Table 4: Judge Rubric Ratings (1.0 – 5.0 Scale)
 | System | Brand Tone | Diagnostic Help | Groundedness | Escalation Match | Overall Quality |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | Baseline 1 (Trivial) | 4.00 | 4.00 | 5.00 | 5.00 | 4.55 |
-| Baseline 2 (Simple) | 4.50 | 2.92 | 4.55 | 4.16 | 4.10 |
-| Proposed AI Agent | **4.72** | **4.69** | **4.97** | **4.98** | **4.86** |
+| Baseline 2 (Simple) | 4.53 | 2.96 | 4.55 | 4.13 | 4.11 |
+| Proposed AI Agent | **4.84** | **4.64** | **4.99** | **5.00** | **4.87** |
 
 ---
 
@@ -127,14 +127,14 @@ To verify the automated judge, we evaluated agreement between the rubric scores 
 | Metric | Value | Benchmark Standard |
 | :--- | :---: | :--- |
 | Quadratic Weighted Kappa ($\kappa_w$) | **0.4579** | Substantial agreement on ordinal scale |
-| Pearson Correlation ($r$) | **0.5922** | Positive linear correlation |
-| Spearman Rank Correlation ($\rho$) | **0.5933** | Monotonic rank correlation |
-| Exact Agreement Rate | **38.0%** | Exact match on 1-5 discrete scale |
+| Pearson Correlation ($r$) | **0.5926** | Positive linear correlation |
+| Spearman Rank Correlation ($\rho$) | **0.5975** | Monotonic rank correlation |
+| Exact Agreement Rate | **37.5%** | Exact match on 1-5 discrete scale |
 | Within-1 Agreement Rate | **98.0%** | Difference $\le 1$ rating point |
-| Mean Absolute Error (MAE) | **0.640** | Average divergence between human and judge |
+| Mean Absolute Error (MAE) | **0.645** | Average divergence between human and judge |
 | Mean Human Rating | 3.57 / 5.0 | Ground-truth human rating average |
 | Mean Judge Rating | 4.04 / 5.0 | Automated rubric judge average |
-| Judge Leniency Bias ($\Delta$) | **+0.470** | Systematic offset |
+| Judge Leniency Bias ($\Delta$) | **+0.475** | Systematic offset |
 
 ### Calibration Analysis
 The judge displays a known tendency in automated evaluation: mild leniency bias ($\Delta = +0.470$). Human annotators scored historical Apple tweets that immediately deflected to DM without an initial diagnostic question lower (3/5). The automated judge gave these 4/5 because a valid DM link was present. However, the Spearman rank correlation ($\rho = 0.5933$) and 98% within-1 agreement rate indicate that the judge preserves the relative quality ordering of the human ratings.

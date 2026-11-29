@@ -1,122 +1,120 @@
-import sys
-import json
-import re
+"""Hybrid lexical (TF-IDF) and latent semantic (TruncatedSVD) historical resolution retriever."""
+
+from __future__ import annotations
+
 from pathlib import Path
-from typing import List, Dict, Any, Optional
+from typing import Any, Dict, List, Optional
+
+import numpy as np
+from sklearn.decomposition import TruncatedSVD
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
+from sklearn.preprocessing import Normalizer
 
-if sys.platform == "win32":
-    sys.stdout.reconfigure(encoding="utf-8")
-
-ROOT_DIR = str(Path(__file__).resolve().parent.parent)
-if ROOT_DIR not in sys.path:
-    sys.path.insert(0, ROOT_DIR)
-
-
-def clean_query_text(text: str) -> str:
-    if not text:
-        return ""
-    t = text.lower()
-    t = re.sub(r"https?://\S+", "", t)
-    t = re.sub(r"@\w+", "", t)
-    t = re.sub(r"\s+", " ", t).strip()
-    return t
+from src.utils import (
+    DEFAULT_CORPUS_PATH,
+    DEFAULT_GOLDEN_SET_PATH,
+    clean_text,
+    load_training_corpus,
+)
 
 
 class HistoricalResolutionRetriever:
+    """Retrieves top-k historical Apple Support replies using hybrid lexical + LSA similarity."""
+
     def __init__(
         self,
         corpus_path: Optional[Path] = None,
         golden_set_path: Optional[Path] = None,
-        max_index_size: int = 5000
+        max_index_size: int = 5000,
+        lexical_weight: float = 0.65,
+        semantic_weight: float = 0.35,
     ):
-        self.corpus_path = corpus_path or (Path(ROOT_DIR) / "data" / "twcs_apple_support_corpus.jsonl")
-        self.golden_set_path = golden_set_path or (Path(ROOT_DIR) / "data" / "golden_eval_set.json")
+        self.corpus_path = corpus_path or DEFAULT_CORPUS_PATH
+        self.golden_set_path = golden_set_path or DEFAULT_GOLDEN_SET_PATH
         self.max_index_size = max_index_size
-        self.vectorizer = None
-        self.corpus_matrix = None
-        self.indexed_items = []
+        self.lexical_weight = lexical_weight
+        self.semantic_weight = semantic_weight
+
+        self.vectorizer: Optional[TfidfVectorizer] = None
+        self.svd: Optional[TruncatedSVD] = None
+        self.normalizer = Normalizer(copy=False)
+        self.lexical_matrix = None
+        self.semantic_matrix: Optional[np.ndarray] = None
+        self.indexed_items: List[Dict[str, str]] = []
         self._is_indexed = False
 
-    def build_index(self):
-        excluded_ids = set()
-        if self.golden_set_path.exists():
-            with open(self.golden_set_path, "r", encoding="utf-8") as f:
-                golden_data = json.load(f)
-                excluded_ids = {str(item["tweet_id"]) for item in golden_data}
+    def build_index(self) -> None:
+        records = load_training_corpus(
+            corpus_path=self.corpus_path,
+            golden_set_path=self.golden_set_path,
+            min_words=3,
+        )
 
-        documents = []
+        documents: List[str] = []
         self.indexed_items = []
-
-        with open(self.corpus_path, "r", encoding="utf-8") as f:
-            for line in f:
-                item = json.loads(line)
-                t_id = str(item.get("customer_tweet_id", ""))
-                if t_id in excluded_ids:
-                    continue
-
-                c_clean = clean_query_text(item.get("clean_customer_text", ""))
-                a_clean = item.get("clean_agent_text", "").strip()
-
-                if len(c_clean.split()) < 3 or len(a_clean) < 15:
-                    continue
-
-                documents.append(c_clean)
-                self.indexed_items.append({
-                    "customer_tweet_id": t_id,
-                    "customer_query": item.get("clean_customer_text"),
-                    "historical_reply": a_clean,
-                    "created_at": item.get("created_at", "")
-                })
-
-                if len(self.indexed_items) >= self.max_index_size:
-                    break
+        for rec in records:
+            agent_reply = rec["clean_agent_text"]
+            if len(agent_reply) < 15:
+                continue
+            documents.append(rec["clean_customer_text"])
+            self.indexed_items.append(
+                {
+                    "customer_tweet_id": rec["customer_tweet_id"],
+                    "customer_query": rec["raw_customer_text"],
+                    "historical_reply": agent_reply,
+                    "created_at": rec["created_at"],
+                }
+            )
+            if len(self.indexed_items) >= self.max_index_size:
+                break
 
         self.vectorizer = TfidfVectorizer(
             ngram_range=(1, 2),
             min_df=2,
             max_df=0.85,
-            sublinear_tf=True
+            sublinear_tf=True,
         )
-        self.corpus_matrix = self.vectorizer.fit_transform(documents)
+        self.lexical_matrix = self.vectorizer.fit_transform(documents)
+
+        n_components = min(128, max(2, self.lexical_matrix.shape[1] - 1))
+        self.svd = TruncatedSVD(n_components=n_components, random_state=42)
+        dense_proj = self.svd.fit_transform(self.lexical_matrix)
+        self.semantic_matrix = self.normalizer.fit_transform(dense_proj)
         self._is_indexed = True
 
     def retrieve(self, query: str, top_k: int = 3) -> List[Dict[str, Any]]:
         if not self._is_indexed:
             self.build_index()
 
-        q_clean = clean_query_text(query)
-        if not q_clean:
+        cleaned_query = clean_text(query)
+        if not cleaned_query or not self.indexed_items:
             return []
 
-        q_vec = self.vectorizer.transform([q_clean])
-        similarities = cosine_similarity(q_vec, self.corpus_matrix)[0]
+        q_lex = self.vectorizer.transform([cleaned_query])
+        lex_scores = cosine_similarity(q_lex, self.lexical_matrix)[0]
 
-        top_indices = similarities.argsort()[::-1][:top_k]
-        results = []
+        q_sem = self.normalizer.transform(self.svd.transform(q_lex))
+        sem_scores = (q_sem @ self.semantic_matrix.T)[0]
 
+        blended_scores = (
+            self.lexical_weight * lex_scores + self.semantic_weight * sem_scores
+        )
+        top_indices = blended_scores.argsort()[::-1][:top_k]
+
+        results: List[Dict[str, Any]] = []
         for idx in top_indices:
-            score = float(similarities[idx])
-            if score > 0.05:
+            score = float(blended_scores[idx])
+            if score > 0.08:
                 match = self.indexed_items[idx]
-                results.append({
-                    "customer_tweet_id": match["customer_tweet_id"],
-                    "historical_customer_query": match["customer_query"],
-                    "historical_apple_reply": match["historical_reply"],
-                    "similarity_score": round(score, 4)
-                })
-
+                results.append(
+                    {
+                        "customer_tweet_id": match["customer_tweet_id"],
+                        "historical_customer_query": match["customer_query"],
+                        "historical_apple_reply": match["historical_reply"],
+                        "similarity_score": round(score, 4),
+                        "lexical_score": round(float(lex_scores[idx]), 4),
+                        "semantic_score": round(float(sem_scores[idx]), 4),
+                    }
+                )
         return results
-
-
-if __name__ == "__main__":
-    retriever = HistoricalResolutionRetriever()
-    retriever.build_index()
-    test_q = "My iPhone battery is draining so fast after updating to iOS 11"
-    hits = retriever.retrieve(test_q, top_k=3)
-    print(f"Query: {test_q}")
-    for i, h in enumerate(hits, 1):
-        print(f"\nMatch {i} (Similarity: {h['similarity_score']}):")
-        print(f"  Customer: {h['historical_customer_query']}")
-        print(f"  Apple:    {h['historical_apple_reply']}")

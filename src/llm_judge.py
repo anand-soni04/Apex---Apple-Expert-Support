@@ -43,7 +43,12 @@ class SupportReplyJudge:
         else:
             score_diag = 2
 
-        apple_entities = ["settings > general", "settings > battery", "genius bar", "locate.apple.com", "ios version", "apple authorized", "icloud"]
+        apple_entities = [
+            "settings > general", "settings > battery", "settings > [your name]",
+            "genius bar", "locate.apple.com", "support.apple.com",
+            "ios version", "apple authorized", "icloud", "battery health",
+            "iphone storage", "network settings", "force restart"
+        ]
         has_apple_nav = any(e in d for e in apple_entities)
         has_hallucination = any(b in d for b in ["windows control panel", "android settings", "registry", "root access"])
         if has_hallucination:

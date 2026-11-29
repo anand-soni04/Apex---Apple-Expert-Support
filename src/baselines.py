@@ -1,27 +1,30 @@
-import sys
-import json
-import re
+"""Baseline models for benchmarking intent classification, escalation, and reply generation."""
+
+from __future__ import annotations
+
 from pathlib import Path
-from typing import Dict, Any, List, Optional
+from typing import Any, Dict, List, Optional
+
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 
-if sys.platform == "win32":
-    sys.stdout.reconfigure(encoding="utf-8")
-
-ROOT_DIR = str(Path(__file__).resolve().parent.parent)
-if ROOT_DIR not in sys.path:
-    sys.path.insert(0, ROOT_DIR)
-
 from src.retriever import HistoricalResolutionRetriever
+from src.utils import (
+    DEFAULT_CORPUS_PATH,
+    DEFAULT_GOLDEN_SET_PATH,
+    infer_weak_intent,
+    load_training_corpus,
+)
 
 TRIVIAL_STATIC_TEMPLATE = (
     "Thanks for reaching out! We'd like to help you with your device. "
-    "Please send us a DM with your exact device model and iOS version: https://t.co/GDrqU22YpT"
+    "Please send us a DM with your exact device model and iOS version: https://support.apple.com/contact"
 )
 
 
 class TrivialBaseline:
+    """Majority-class intent baseline that auto-handles every query with a fixed template."""
+
     def __init__(self):
         self.majority_intent = "OS_SOFTWARE_UPDATE"
 
@@ -33,7 +36,7 @@ class TrivialBaseline:
             "escalation_reason": "NONE_AUTO_HANDLE",
             "stated_explanation": "Trivial baseline default auto-handle.",
             "draft_reply": TRIVIAL_STATIC_TEMPLATE,
-            "grounding_exemplars": []
+            "grounding_exemplars": [],
         }
 
     def batch_predict(self, texts: List[str]) -> List[Dict[str, Any]]:
@@ -41,41 +44,35 @@ class TrivialBaseline:
 
 
 class SimpleBaseline:
+    """Word-level TF-IDF classifier, 4-keyword escalation heuristic, and 1-NN verbatim reply."""
+
+    _NAIVE_KEYWORDS = ("broken", "refund", "locked", "sue")
+
     def __init__(
         self,
         corpus_path: Optional[Path] = None,
-        golden_set_path: Optional[Path] = None
+        golden_set_path: Optional[Path] = None,
     ):
-        self.corpus_path = corpus_path or (Path(ROOT_DIR) / "data" / "twcs_apple_support_corpus.jsonl")
-        self.golden_set_path = golden_set_path or (Path(ROOT_DIR) / "data" / "golden_eval_set.json")
+        self.corpus_path = corpus_path or DEFAULT_CORPUS_PATH
+        self.golden_set_path = golden_set_path or DEFAULT_GOLDEN_SET_PATH
         self.vectorizer = TfidfVectorizer(max_features=5000)
         self.model = LogisticRegression(max_iter=500)
-        self.retriever = HistoricalResolutionRetriever(self.corpus_path, self.golden_set_path)
+        self.retriever = HistoricalResolutionRetriever(
+            self.corpus_path, self.golden_set_path
+        )
         self._is_trained = False
 
-    def train(self):
-        from data.build_golden_set import classify_text_intent
+    def train(self) -> None:
+        records = load_training_corpus(
+            corpus_path=self.corpus_path,
+            golden_set_path=self.golden_set_path,
+            min_words=3,
+        )
+        texts = [rec["clean_customer_text"] for rec in records]
+        labels = [infer_weak_intent(t) for t in texts]
 
-        excluded_ids = set()
-        if self.golden_set_path.exists():
-            with open(self.golden_set_path, "r", encoding="utf-8") as f:
-                golden_data = json.load(f)
-                excluded_ids = {str(item["tweet_id"]) for item in golden_data}
-
-        texts = []
-        labels = []
-        with open(self.corpus_path, "r", encoding="utf-8") as f:
-            for line in f:
-                item = json.loads(line)
-                if str(item.get("customer_tweet_id")) in excluded_ids:
-                    continue
-                c_clean = item.get("clean_customer_text", "").lower().strip()
-                if len(c_clean.split()) >= 3:
-                    texts.append(c_clean)
-                    labels.append(classify_text_intent(c_clean))
-
-        X = self.vectorizer.fit_transform(texts)
-        self.model.fit(X, labels)
+        features = self.vectorizer.fit_transform(texts)
+        self.model.fit(features, labels)
         self.retriever.build_index()
         self._is_trained = True
 
@@ -83,16 +80,19 @@ class SimpleBaseline:
         if not self._is_trained:
             self.train()
 
-        t_lower = customer_text.lower()
-        X = self.vectorizer.transform([t_lower])
-        pred_intent = self.model.predict(X)[0]
-        probs = self.model.predict_proba(X)[0]
+        lowered = customer_text.lower()
+        features = self.vectorizer.transform([lowered])
+        pred_intent = self.model.predict(features)[0]
+        probs = self.model.predict_proba(features)[0]
         confidence = float(max(probs))
 
-        naive_escalation_keywords = ["broken", "refund", "locked", "sue"]
-        should_escalate = any(k in t_lower for k in naive_escalation_keywords)
+        should_escalate = any(kw in lowered for kw in self._NAIVE_KEYWORDS)
         reason = "NAIVE_KEYWORD_TRIGGER" if should_escalate else "NONE_AUTO_HANDLE"
-        explanation = "Triggered by naive keyword match in text." if should_escalate else "No naive keyword detected."
+        explanation = (
+            "Triggered by naive keyword match in text."
+            if should_escalate
+            else "No naive keyword detected."
+        )
 
         hits = self.retriever.retrieve(customer_text, top_k=1)
         if hits:
@@ -109,20 +109,10 @@ class SimpleBaseline:
             "escalation_reason": reason,
             "stated_explanation": explanation,
             "draft_reply": draft_reply,
-            "grounding_exemplars": exemplars
+            "grounding_exemplars": exemplars,
         }
 
     def batch_predict(self, texts: List[str]) -> List[Dict[str, Any]]:
         if not self._is_trained:
             self.train()
         return [self.predict(t) for t in texts]
-
-
-if __name__ == "__main__":
-    t_base = TrivialBaseline()
-    s_base = SimpleBaseline()
-    s_base.train()
-
-    test_msg = "My battery drops to 20% in an hour after updating to iOS 11"
-    print(t_base.predict(test_msg))
-    print(s_base.predict(test_msg))

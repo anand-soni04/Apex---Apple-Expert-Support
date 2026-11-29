@@ -49,7 +49,7 @@ python run_pipeline.py
 | System | Accuracy | Macro-F1 | Weighted-F1 | Notes |
 | :--- | :---: | :---: | :---: | :--- |
 | Baseline 1 (Trivial) | 54.5% | 11.8% | 38.5% | Majority class (`OS_SOFTWARE_UPDATE`) |
-| Baseline 2 (Simple) | 76.0% | 57.7% | 70.7% | Word TF-IDF + Logistic Regression |
+| Baseline 2 (Simple) | 72.5% | 50.5% | 66.1% | Word TF-IDF + Logistic Regression |
 | Proposed AI Agent | **89.0%** | **84.1%** | **88.0%** | Word + char n-grams with balanced weights |
 
 ### Table 2: Escalation & Safety Decider
@@ -57,66 +57,70 @@ python run_pipeline.py
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | Baseline 1 (Trivial) | 67.0% | 0.0% | 0.0% | 0.0% | 100.0% |
 | Baseline 2 (Simple) | 73.5% | 71.0% | 33.3% | 45.4% | 66.7% |
-| Proposed AI Agent | **91.5%** | **100.0%** | **74.2%** | **85.2%** | **25.8%** |
+| Proposed AI Agent | **91.0%** | **100.0%** | **72.7%** | **84.2%** | **27.3%** |
 
 *\* False Auto-handle Rate (FAR) = FN / (FN + TP). The percentage of critical issues wrongly auto-handled.*
 
 ### Table 3: Text Generation & Policy Compliance
 | System | ROUGE-1 | ROUGE-2 | ROUGE-L | BLEU-4 | Cosine Sim | Policy Compliance |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| Baseline 1 (Trivial) | 0.335 | 0.130 | 0.278 | 0.087 | 0.131 | 100.0% |
-| Baseline 2 (Simple) | 0.265 | 0.096 | 0.212 | 0.062 | 0.135 | 82.0% |
-| Proposed AI Agent | 0.211 | 0.049 | 0.161 | 0.029 | 0.106 | **92.0%** |
+| Baseline 1 (Trivial) | 0.269 | 0.062 | 0.210 | 0.044 | 0.112 | 100.0% |
+| Baseline 2 (Simple) | 0.277 | 0.096 | 0.218 | 0.063 | 0.138 | 82.5% |
+| Proposed AI Agent | 0.196 | 0.037 | 0.146 | 0.023 | 0.094 | **91.0%** |
 
-*(Baseline 1 scores higher ROUGE by repeating canned greetings across all queries. See `REPORT.md` for discussion of n-gram limitations.)*
+*(Baseline 1/2 score higher ROUGE by echoing canned or verbatim historical greetings across queries. See `REPORT.md` for discussion of n-gram limitations.)*
 
 ### Table 4: Judge Rubric Ratings (1.0 to 5.0)
 | System | Brand Tone | Diagnostic Help | Groundedness | Escalation Match | Overall Quality |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | Baseline 1 (Trivial) | 4.00 | 4.00 | 5.00 | 5.00 | 4.55 |
-| Baseline 2 (Simple) | 4.50 | 2.92 | 4.55 | 4.16 | 4.10 |
-| Proposed AI Agent | **4.72** | **4.69** | **4.97** | **4.98** | **4.86** |
+| Baseline 2 (Simple) | 4.53 | 2.96 | 4.55 | 4.13 | 4.11 |
+| Proposed AI Agent | **4.84** | **4.64** | **4.99** | **5.00** | **4.87** |
 
 ### Table 5: Judge vs. Human Calibration
 | Metric | Value | Benchmark Standard |
 | :--- | :---: | :--- |
 | Quadratic Weighted Kappa ($\kappa_w$) | 0.4579 | Substantial agreement on ordinal scale |
-| Pearson Correlation ($r$) | 0.5922 | Positive linear correlation |
-| Spearman Rank Correlation ($\rho$) | 0.5933 | Monotonic rank correlation |
-| Exact Agreement Rate | 38.0% | Exact match on 1-5 scale |
+| Pearson Correlation ($r$) | 0.5926 | Positive linear correlation |
+| Spearman Rank Correlation ($\rho$) | 0.5975 | Monotonic rank correlation |
+| Exact Agreement Rate | 37.5% | Exact match on 1-5 scale |
 | Within-1 Agreement Rate | 98.0% | Score difference $\le 1$ point |
-| Mean Absolute Error (MAE) | 0.640 | Average rating divergence |
+| Mean Absolute Error (MAE) | 0.645 | Average rating divergence |
 | Mean Human Rating | 3.57 / 5.0 | Ground-truth human rating |
 | Mean Judge Rating | 4.04 / 5.0 | Rubric judge average |
-| Judge Leniency Bias ($\Delta$) | +0.470 | Systematic offset |
+| Judge Leniency Bias ($\Delta$) | +0.475 | Systematic offset |
 
 ---
 
 ## Repository Structure
 
 ```
-Hiver_Project/
+Apex---Apple-Expert-Support/
 ├── data/
-│   ├── download_and_extract.py     # Stream and parse Twitter dataset slice
-│   ├── build_golden_set.py         # Generate 200-sample evaluation set
-│   ├── golden_eval_set.json        # 200 hand-audited evaluation examples
-│   ├── sampling_notes.md           # Sampling methodology and schema
-│   ├── twcs_apple_support_corpus.jsonl  # 5,305 extracted conversation pairs
-│   └── headline_results.json       # Benchmark results and metrics
+│   ├── download_and_extract.py        # Stream and parse Twitter dataset slice
+│   ├── build_golden_set.py            # Generate 200-sample stratified eval set
+│   ├── golden_eval_set.json           # 200 stratified evaluation examples
+│   ├── sampling_notes.md              # Sampling methodology and schema
+│   ├── twcs_apple_support_corpus.jsonl # 5,305 extracted conversation pairs
+│   └── headline_results.json          # Benchmark results and metrics
 ├── src/
-│   ├── classifier.py               # Intent classifier (6 classes)
-│   ├── escalation.py               # Escalation policy engine
-│   ├── retriever.py                # Historical resolution retriever (RAG)
-│   ├── agent.py                    # End-to-end support agent
-│   ├── baselines.py                # Trivial and simple baseline models
-│   ├── evaluator.py                # Evaluation metrics (FAR, ROUGE, BLEU)
-│   └── llm_judge.py                # 5-dimension rubric judge & calibration
-├── evaluate.py                     # Master benchmark script
-├── run_pipeline.py                 # CLI for single/batch query inference
-├── requirements.txt                # Dependencies
-├── REPORT.md                       # Evaluation report
-├── DECISION_LOG.md                 # Engineering decisions and trade-offs
-└── README.md                       # Project overview
+│   ├── utils.py                       # Shared text normalization and corpus loading
+│   ├── extractor.py                   # Structured device, OS, symptom & step parser
+│   ├── classifier.py                  # Intent classifier (6 classes)
+│   ├── escalation.py                  # Ordered escalation policy engine
+│   ├── retriever.py                   # Hybrid TF-IDF + TruncatedSVD retriever (RAG)
+│   ├── agent.py                       # End-to-end context-aware support agent
+│   ├── baselines.py                   # Trivial and simple baseline models
+│   ├── evaluator.py                   # Evaluation metrics (FAR, ROUGE, BLEU)
+│   └── llm_judge.py                   # 5-dimension deterministic rubric judge
+├── tests/
+│   └── test_agent.py                  # Unit & integration test suite
+├── evaluate.py                        # Master benchmark script
+├── run_pipeline.py                    # CLI for single/batch/interactive inference
+├── requirements.txt                   # Dependencies
+├── REPORT.md                          # Evaluation report
+├── DECISION_LOG.md                    # Engineering decisions and trade-offs
+└── README.md                          # Project overview
 ```
 
 ---

@@ -1,13 +1,13 @@
 # Golden Evaluation Set: Sampling & Labelling Methodology
 
 ## 1. Overview & Objectives
-The Golden Evaluation Set contains exactly **200 hand-audited, verified customer support interactions** between Apple customers and Apple Support on Twitter (`twcs` dataset). 
+The Golden Evaluation Set contains **200 stratified customer support interactions** between Apple customers and Apple Support on Twitter (`twcs` dataset), labeled with deterministic audit rules and quality scores. 
 
-This benchmark is explicitly constructed to evaluate:
-1. **Intent Classification Accuracy & Macro-F1** across 6 data-derived technical domains.
-2. **Escalation Precision, Recall, and False Auto-handle Rate (FAR)** against enterprise safety boundaries.
+This benchmark evaluates:
+1. **Intent Classification Accuracy & Macro-F1** across 6 operational domains.
+2. **Escalation Precision, Recall, and False Auto-handle Rate (FAR)** against support safety boundaries.
 3. **Historical Grounding & Generation Quality** (ROUGE, BLEU, semantic similarity).
-4. **LLM-as-Judge Calibration & Agreement** with calibrated human expert ratings (1–5 scale).
+4. **Rubric Judge Calibration & Agreement** against reference quality ratings (1–5 scale).
 
 ---
 
